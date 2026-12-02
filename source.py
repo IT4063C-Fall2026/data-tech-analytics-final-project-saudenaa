@@ -40,7 +40,7 @@
 
 # I merge three datasets — health spending and life expectancy (World Bank API) and neurological disease burden (IHME CSV) — on country and year into one table. Then I use correlation and visualizations (scatter plots, heatmap) to see whether higher health spending relates to longer life expectancy and lower disease burden.
 
-# In[7]:
+# In[2]:
 
 
 # Start your code here
@@ -91,6 +91,474 @@ print(df.head())
 
 
 
+# ## Exploratoy Data Analysis(EDA)
+# In this section I explore the merged dataset to understannd its structure, distributions, correlations, and any data quality issues before cleaning.
+
+# In[3]:
+
+
+print("Shape:", df.shape)
+df.info()
+df.dtypes
+
+
+# ###Data Types
+# The dataset has 165 rows and 5 columns. 'country' is text, 'year' is an integer, and the three measures are floats.
+
+# In[4]:
+
+
+df.describe()
+
+
+# ### Summary Statistics
+# The merged dataset contains 165 countries for teh year 2023.
+# 
+# - **Health spending** ranges from $17.44 to $11783.67 per person, with a mean of 1417.77 but a median of only 489.71. Because the mean is alomost 3 times the median and the standard deviation ($2139.88) is larger than the mean, the data is strongly right-skewed: a small number of wealthy countries spend for more than the rest.
+# **Life expectancey** ranges from 54.46 to 86.37 years, with a mean of 73.45 and a median of 74.40. The mean and median are close, so the variable is evenly distributed, slightly skewed toward higher values.
+# **Neurological burden** (DALYs per 100,000 people) ranges from 794.81 to 3414.97, with a mean of 1488.37 and a median 1271.40. It is moderately right-skewed, with some countries having much higher burden than most.
+# 
+# 
+
+# In[5]:
+
+
+print("Missing values per column:\n", df.isna().sum())
+print("\nDuplicate rows:", df.duplicated().sum())
+print("Duplicate countries:", df["country"].duplicated().sum())
+
+
+# #### There is NO missing column or any duplicated values in here.
+
+# In[6]:
+
+
+spend_c = set(spending["country"])
+neuro_c = set(neuro["country"])
+
+print("Countries in spending:", len(spend_c))
+print("Countries in IHME:", len(neuro_c))
+print("Countries after merge:", df["country"].nunique())
+
+print("\nIn IHME but not matched in World Bank:")
+print(sorted(neuro_c - spend_c))
+
+
+# ### Data Issue: Country Name Mismatches
+# The World Bank spending data has 239 entries and the IHME data has 204 countries, but only 165 countries remained after the merge, so 39 countries were lost. This happens because the merge only matches identical names, and the two sources name some countries differently (e.g. "United States of America" vs "United States", "Iran(Islamic Republic of)" vs "Iran, Islamic Rep."). Other countries were lost because they have no 2023 spending data or are small territories the World Bank does not cover. The World Bank count is also inflated by regional aggregates such as "World" and "High income", which are not countries. In the cleaning section, I will standardize country names so important countries like the United States are not dropped from the analysis.
+
+# ### Correlations
+
+# In[7]:
+
+
+df[["health_spending", "life_expectancy", "neuro_burden"]].corr()
+
+
+# Health spending and life expectancy have a correlation of positively weak.
+# Health spending and neuro burden have a strong positive correlation.
+
+# In[8]:
+
+
+for col in ["health_spending", "life_expectancy", "neuro_burden"]:
+    q1, q3 = df[col].quantile([0.25, 0.75])
+    iqr = q3 -q1
+    outliers = df[(df[col] < q1 - 1.5*iqr) | (df[col] > q3 + 1.5*iqr)]
+    print(f"{col}: {len(outliers)} outliers")
+    print(outliers[["country", col]].sort_values(col, ascending=False).head(), "\n")
+
+
+# ### Outliers
+# I used the IQR method (values more than 1.5 × IQR below Q1 or above Q3) to detect outliers.
+# 
+# - **Health spending** has 18 high outliers, all wealthy countries such as Switzerland ($11,784 per person), Norway, Monaco, and Luxembourg. These are real values, not data errors, and they confirm that spending is heavily right-skewed.
+# - **Life expectancy** has no outliers; all countries fall within a normal range.
+# - **Neurological burden** has 5 high outliers: Japan, Italy, Germany, Monaco, and Finland. These countries have some of the oldest populations in the world, which suggests that living longer increases the burden of age-related conditions like dementia and stroke.
+# 
+# Because these outliers are real and important to my question, I will **keep them** rather than remove them. To reduce their effect on the analysis, I will apply a log transformation to health spending in the cleaning section.   
+
+# ## Data Visualization
+
+# In[9]:
+
+
+pip install seaborn plotly nbformat
+
+
+# ## Data Visualizations
+# I use two libraries: **Seaborn/Matplotlib** for static statistical charts (histograms, boxplots, heatmap) and **Plotly** for interactive scatter plots where you can hover to see each country's name.
+
+# In[10]:
+
+
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+import plotly.express as px
+
+sns.set_theme(style="whitegrid")
+
+
+# #### Chart1: Distribution of health spending, before and after the log (Seaborn)
+
+# In[11]:
+
+
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+
+sns.histplot(df["health_spending"], bins=30, color="#4C72B0", ax=axes[0])
+axes[0].set_title("Health Spending per Person (USD)")
+axes[0].set_xlabel("Health spending (USD)")
+
+sns.histplot(np.log10(df["health_spending"]), bins=30, color="#4C72B0", ax=axes[1])
+axes[1].set_title("Health Spending (log10 scale)")
+axes[1].set_xlabel("log10(health spending)")
+
+plt.tight_layout()
+plt.show()
+
+
+# ### Chart 1: Distribution of Health Spending (Before and After Log Transformation)
+# **Chart type:** Histogram (Seaborn)
+# **Why this chart:** A histogram groups values into bins and shows how many countries fall into each range, making it the best way to see the shape of a variable's distribution.
+# 
+# **What it shows:**
+# - **Left (original):** Health spending is extremely right-skewed (skewness = 2.16). Most countries are bunched at the low end, under about $1,000 per person, while a long tail stretches out to Switzerland at $11,784. The median country spends only $490, yet the mean is $1,418 because a few rich countries pull it up.
+# - **Right (log10 scale):** After applying a base-10 logarithm, the distribution becomes almost perfectly symmetric (skewness = 0.04). Countries are now spread evenly across the range.
+# 
+# **Insight:** Raw spending would let a handful of wealthy countries dominate any chart or model. This chart justifies using the log of health spending in the rest of my analysis.
+
+# #### Chart2: Boxplots for outliers
+
+# In[12]:
+
+
+fig, axes = plt.subplots(1, 3, figsize=(14, 4))
+cols = ["health_spending", "life_expectancy", "neuro_burden"]
+titles = ["Health Spending (USD)", "Life Expectancy (years)", "Neuro Burden (DALYs per 100k)"]
+
+for ax, col, title in zip(axes, cols, titles):
+    sns.boxplot(y=df[col], color="#4C72B0", ax=ax)
+    ax.set_title(title)
+    ax.set_ylabel("")
+
+plt.tight_layout()
+plt.show()
+
+
+# ### Chart 2: Boxplots of All Three Variables
+# **Chart type:** Boxplot (Seaborn)
+# **Why this chart:** A boxplot summarizes a distribution in five numbers (minimum, Q1, median, Q3, maximum) and plots outliers as individual dots. It is the standard visual for the IQR outlier method I used in the EDA.
+# 
+# **What it shows:**
+# - **Health spending:** The box is squeezed near the bottom, with 18 outlier dots above it — all wealthy countries such as Switzerland, Norway, Monaco, and Luxembourg.
+# - **Life expectancy:** No outliers. Values range from 54.5 years (Nigeria) to 86.4 years, with the median at 74.4. The longer lower whisker shows a slight left skew: a group of countries, mostly in Sub-Saharan Africa, have much shorter lives.
+# - **Neurological burden:** 5 high outliers — Japan, Italy, Germany, Monaco, and Finland — all rich countries with old populations.
+# 
+# **Insight:** The outliers are real countries, not data errors, so I keep them. Interestingly, the high outliers for neuro burden are many of the same countries that are high outliers for spending.
+
+# ### Chart 3 Correlatio heatmap
+# **Chart type:** Heatmap of Pearson correlation coefficients (Seaborn)
+# **Why this chart:** A heatmap displays the correlation between every pair of variables at once. Color shows the direction (red = positive, blue = negative) and the number shows the strength, from -1 to +1.
+
+# In[13]:
+
+
+corr = df[["health_spending", "life_expectancy", "neuro_burden"]].corr()
+
+plt.figure(figsize=(6, 5))
+sns.heatmap(corr, annot=True, fmt=".2f", cmap="coolwarm", vmin=-1, vmax=1, center=0)
+plt.title("Correlation Between Variables")
+plt.show()
+
+
+# **What it shows:**
+# | Pair | Correlation | Meaning |
+# |---|---|---|
+# | Health spending & life expectancy | **0.67** | Strong positive |
+# | Health spending & neuro burden | **0.74** | Strong positive |
+# | Life expectancy & neuro burden | **0.67** | Strong positive |
+# 
+# When I use the log of spending instead, its correlation with life expectancy rises to **0.85**, confirming the relationship is stronger on a log scale (diminishing returns).
+# 
+# **Insight:** All three variables move together. Countries that spend more live longer, but they also have a **higher** neurological burden — the opposite of what I expected. A likely explanation is age: people in wealthy countries live long enough to develop age-related conditions like dementia and stroke. This means population age may be a hidden (confounding) variable I should account for.
+
+# ### Chart 4: Spending vs. life expectancy (Plotly,interactive)
+# **Chart type:** Interactive scatter plot with a trend line, log-scale x-axis (Plotly)
+# **Why this chart:** A scatter plot is the best way to show the relationship between two numeric variables, with each dot representing one country. The log x-axis spreads out the low-spending countries, and Plotly's hover lets me identify any country.
+# 
+
+# In[14]:
+
+
+get_ipython().run_line_magic('pip', 'install statsmodels')
+
+
+
+# In[15]:
+
+
+import plotly.graph_objects as go
+
+x_log = np.log10(df["health_spending"])
+slope, intercept = np.polyfit(x_log, df["life_expectancy"], 1)
+x_line = np.linspace(x_log.min(), x_log.max(), 100)
+
+fig = px.scatter(
+    df, x="health_spending", y="life_expectancy",
+    hover_name="country", log_x=True,
+    labels={"health_spending": "Health spending per person (USD, log scale)",
+            "life_expectancy": "Life expectancy (years)"},
+    title="Health Spending vs Life Expectancy (2023)"
+)
+fig.add_trace(go.Scatter(x=10**x_line, y=slope*x_line + intercept,
+                         mode="lines", name="Trend line"))
+fig.show()
+
+
+# **What it shows:**
+# - There is a clear upward trend: countries that spend more on health tend to live longer (correlation 0.85 on the log scale).
+# - The trend line shows that each **10× increase** in spending is associated with about **8.7 more years** of life expectancy. Because the x-axis is logarithmic, a straight line means **diminishing returns**: going from $20 to $200 per person adds about as many years as going from $1,000 to $10,000.
+# - The countries with the lowest life expectancy — Nigeria, Chad, Lesotho, Central African Republic, and South Sudan (54–58 years) — all spend under about $125 per person.
+# - Some countries sit well above or below the line. For example, Madagascar spends only $17 per person but reaches 63.6 years, showing that factors other than spending also matter.
+# 
+# **Insight:** This supports my hypothesis: higher health spending is strongly related to longer life expectancy, with the biggest gains at low spending levels.
+# Chart 5: Spending vs. neuro burden
+
+# #### Chart 5: Spending vs. neurological burden
+# **Chart type:** Interactive scatter plot with a trend line, log-scale x-axis (Plotly)
+# **Why this chart:** Same reasoning as Chart 4. This chart tests the second part of my question, whether higher spending relates to lower neurological burden.
+# 
+
+# In[17]:
+
+
+fig = px.scatter(
+    df, x="health_spending", y="neuro_burden",
+    hover_name="country", log_x=True, trendline="ols",
+    labels={"health_spending": "Health spending per person (USD, log scale)",
+            "neuro_burden": "Neurological burden (DALYs per 100k)"},
+    title="Health Spending vs Neurological Disease Burden (2023)"
+)
+fig.show()
+
+
+# **What it shows:**
+# - The trend line goes **up**, not down (correlation 0.74 on the log scale). Each 10× increase in spending is associated with roughly **586 more DALYs per 100,000 people**.
+# - The lowest burden is in low-spending countries such as Papua New Guinea, Afghanistan, and Vanuatu (about 800 DALYs per 100k), while the highest is in Japan (3,415), Italy, and Germany.
+# 
+# **Insight:** This **contradicts** the second part of my hypothesis. Higher spending does not go with lower neurological burden; it goes with higher burden. The most likely reason is that the countries spending the most also have the oldest populations, and neurological disorders such as Alzheimer's and stroke mostly affect older people. Spending helps people live longer, and living longer increases the chance of neurological disease. To compare countries fairly, I may need to use **age-standardized** rates from IHME instead of crude rates.
+
+# ### Key Takeaways from the Visualizations
+# 1. Health spending is heavily skewed, so a log transformation is needed.
+# 2. Higher spending is strongly linked to longer life expectancy, with diminishing returns (supports my hypothesis).
+# 3. Higher spending is linked to **higher**, not lower, neurological burden, likely because of older populations (contradicts my hypothesis).
+# 4. Population age appears to be a confounding variable, which I will consider in my cleaning and machine learning plan.
+
+# ## Data Cleaning and Transformation
+# In this section I fix the data issues identified during EDA:
+# 1. Country names that do not match between sources
+# 2. Regional aggregates in the World Bank data
+# 3. Missing values
+# 4. Duplicate values
+# 5. Outliers
+# 6. Data types and transformations
+
+# ### Step 1: Fix Country names
+
+# In[19]:
+
+
+# Map IHME country names to their World Bank spelling
+name_map = {
+    "United States of America": "United States",
+    "Bahamas": "Bahamas, The",
+    "Bolivia (Plurinational State of)": "Bolivia",
+    "Congo": "Congo, Rep.",
+    "Democratic Republic of the Congo": "Congo, Dem. Rep.",
+    "Côte d'Ivoire": "Cote d'Ivoire",
+    "Republic of Korea": "Korea, Rep.",
+    "Egypt": "Egypt, Arab Rep.",
+    "Gambia": "Gambia, The",
+    "Iran (Islamic Republic of)": "Iran, Islamic Rep.",
+    "Kyrgyzstan": "Kyrgyz Republic",
+    "Lao People's Democratic Republic": "Lao PDR",
+    "Micronesia (Federated States of)": "Micronesia, Fed. Sts.",
+    "Palestine": "West Bank and Gaza",
+    "Republic of Moldova": "Moldova",
+    "Saint Kitts and Nevis": "St. Kitts and Nevis",
+    "Saint Lucia": "St. Lucia",
+    "Saint Vincent and the Grenadines": "St. Vincent and the Grenadines",
+    "Slovakia": "Slovak Republic",
+    "Somalia": "Somalia, Fed. Rep.",
+    "Türkiye": "Turkiye",
+    "United Republic of Tanzania": "Tanzania",
+    "Venezuela (Bolivarian Republic of)": "Venezuela, RB",
+    "Yemen": "Yemen, Rep.",
+}
+
+neuro_clean = neuro.copy()
+neuro_clean["country"] = neuro_clean["country"].replace(name_map)
+print("Names fixed:", len(name_map))
+
+
+# ### Step 1: Standardizing Country Names
+# During EDA I found that 39 IHME countries were lost in the merge, many only because the two sources spell names differently (e.g. "United States of America" vs "United States"). I created a dictionary that maps 24 IHME names to their World Bank spelling and applied it with `.replace()`. I changed the IHME names (not the World Bank names) because the World Bank is used for two of my three datasets, so this requires fewer changes.
+
+# ### Step 2:Re-merge and remove regions
+
+# In[20]:
+
+
+# Left merge keeps every IHME country, so missing values become visible
+df_clean = (neuro_clean
+            .merge(spending, on=["country", "year"], how="left")
+            .merge(life, on=["country", "year"], how="left"))
+
+print("Shape after re-merge:", df_clean.shape)
+
+
+# ##### Step 2: Re-merging and Removing Regional Aggregates
+# I re-merged the data starting from the IHME table using a **left merge**, which keeps all 204 IHME countries even if they have no World Bank match. In my original inner merge, unmatched rows silently disappeared; the left merge turns them into visible missing values (NaN) so I can decide how to handle them.
+# 
+# This also removes the World Bank regional aggregates (e.g. "World", "High income", "Sub-Saharan Africa"). Since IHME only contains countries and territories, any World Bank row that is a region has no match in IHME and is excluded automatically.
+
+# ### Step 3: Handling Missing Values
+
+# In[21]:
+
+
+print("Missing values per column:")
+print(df_clean.isna().sum())
+
+print("\nCountries with missing data:")
+print(df_clean[df_clean.isna().any(axis=1)][["country", "health_spending", "life_expectancy"]])
+
+
+# In[22]:
+
+
+df_clean = df_clean.dropna().reset_index(drop=True)
+print("Shape after dropping missing values:", df_clean.shape)
+
+
+# 
+# After the left merge, 15 countries are missing health spending and 8 of those are also missing life expectancy. They fall into three groups:
+# - **Small territories** the World Bank does not report on: Puerto Rico, Guam, American Samoa, Northern Mariana Islands, US Virgin Islands, Bermuda, Greenland, Cook Islands, Niue, Tokelau, and Nauru.
+# - **Countries with no 2023 spending data:** Cuba, Ukraine, and North Korea.
+# - **Not covered by the World Bank:** Taiwan.
+# 
+# I chose to **drop** these rows rather than fill them in. Health spending is my main variable, so filling it with an average (imputation) would invent data and could distort the relationships I am testing. Most of these are small territories with tiny populations, so removing them has little effect. After dropping, I have **189 countries**, up from 165 in my original merge, thanks to the name fix.
+
+# ### Step 4: Duplicates
+
+# In[23]:
+
+
+print("Duplicate rows:", df_clean.duplicated().sum())
+print("Duplicate countries:", df_clean["country"].duplicated().sum())
+
+df_clean = df_clean.drop_duplicates()
+
+
+# #### Handling Duplicates
+# I checked for both fully duplicated rows and countries that appear more than once. There are **0 duplicates** in either case, since each source has one value per country for 2023. I still run `drop_duplicates()` as a safety step so the code stays correct if I add more years or data sources later.
+
+# ### Step 5: Handling Outliers
+# The IQR method found high outliers in health spending (e.g. Switzerland, Norway, Monaco) and neurological burden (e.g. Japan, Italy, Germany). I am **keeping all outliers** because:
+# - They are real, verified values from official sources, not data entry errors.
+# - They are exactly the countries my question is about. Removing the highest-spending countries would hide the "diminishing returns" pattern I want to test.
+# 
+# Instead of removing them, I reduce their influence with a log transformation (next step).
+
+# #### Step 6: Data Types and transformation
+
+# In[24]:
+
+
+import numpy as np
+
+# Make sure numeric columns are numeric
+num_cols = ["health_spending", "life_expectancy", "neuro_burden"]
+df_clean[num_cols] = df_clean[num_cols].apply(pd.to_numeric, errors="coerce")
+
+# Country as a category, year as an integer
+df_clean["country"] = df_clean["country"].astype("category")
+df_clean["year"] = df_clean["year"].astype(int)
+
+# Log transform health spending to fix right skew
+df_clean["log_spending"] = np.log10(df_clean["health_spending"])
+
+df_clean.info()
+
+
+# ##### Data Type Conversion and Transformation
+# - **Numeric columns:** I used `pd.to_numeric()` on the three measures to guarantee they are numbers. The World Bank API returns JSON, where values can sometimes come back as text or `None`; `errors="coerce"` turns any bad value into NaN instead of crashing.
+# - **Country:** converted from text to the `category` type, since it is a label with a fixed set of values rather than free text.
+# - **Year:** confirmed as an integer. Since every row is 2023, the column is constant; I keep it so I can add more years later.
+# - **Log transformation:** I created a new column `log_spending = log10(health_spending)`. Health spending was heavily right-skewed (skewness 2.16); after the log it is almost perfectly symmetric (skewness ≈ 0.04). I keep the original column as well, so I still have the real dollar values for interpretation.
+
+# #### Step 7: Final check
+
+# In[25]:
+
+
+print("Final shape:", df_clean.shape)
+print("Missing values:", df_clean.isna().sum().sum())
+df_clean.describe()
+
+
+# ### Cleaning Summary
+# | Step | Action | Result |
+# |---|---|---|
+# | Country names | Mapped 24 IHME names to World Bank spelling | Recovered the US, Egypt, Iran, South Korea, etc. |
+# | Regions | Excluded through left merge on IHME countries | No aggregates like "World" remain |
+# | Missing values | Dropped 15 countries without spending data | 189 complete countries |
+# | Duplicates | Checked and removed | 0 found |
+# | Outliers | Kept (real values), reduced with log | No data lost |
+# | Data types | Numeric, category, int; added `log_spending` | Ready for analysis |
+# 
+# The cleaned dataset `df_clean` has **189 countries** and is ready for analysis and machine learning.
+
+# ## Machine Learning Plan
+# 
+# ### What type of machine learning will I use?
+# My project question is about predicting a numeric outcome (life expectancy, neurological burden) from health spending, so I will mainly use **supervised learning – regression**.
+# 
+# 1. **Linear Regression (main model):** Predict `life_expectancy` from `log_spending`. A linear model on the log of spending captures the "diminishing returns" pattern seen in my scatter plot, and its coefficient is easy to interpret (e.g. "each 10× increase in spending is associated with about 8.7 more years of life").
+# 2. **Multiple Linear Regression:** Add more features (e.g. neurological burden, and possibly GDP per capita or share of population over 65) to see whether spending still matters after accounting for other factors.
+# 3. **Random Forest Regressor (comparison):** A non-linear model that can capture curved relationships and interactions without me specifying them, to compare against linear regression.
+# 4. **K-Means Clustering (unsupervised, optional):** Group countries into clusters such as "low spending / low life expectancy" and "high spending / high life expectancy / high neuro burden" to find natural country profiles.
+# 
+# I will evaluate regression models using a **train/test split** and metrics such as **R²** and **RMSE (root mean squared error)**.
+# 
+# ### What challenges do I anticipate?
+# 1. **Small dataset:** I only have 189 countries (one row per country for 2023). With so few rows, models can easily overfit, and a single train/test split may give unstable results.
+# 2. **Skewed data and outliers:** Health spending is heavily right-skewed with 18 high outliers, which can pull a linear model's line toward a few wealthy countries.
+# 3. **Confounding variables:** My EDA showed that richer countries have *higher* neurological burden, most likely because their populations are older. Age, income, and education all affect health outcomes, so a model with only spending could give misleading results.
+# 4. **Correlation is not causation:** Even a strong model only shows that spending and life expectancy move together, not that spending causes longer lives. Wealthier countries also have better sanitation, nutrition, and education.
+# 5. **Multicollinearity:** My features are strongly correlated with each other (0.67–0.85), which makes it hard to separate each one's individual effect in multiple regression.
+# 6. **Only one year of data:** Using 2023 alone means I cannot study changes over time, and the effect of spending on health may take years to appear.
+# 
+# ### How will I address these challenges?
+# | Challenge | Plan |
+# |---|---|
+# | Small dataset | Use **k-fold cross-validation** (e.g. 5-fold) instead of a single split; keep models simple |
+# | Skew and outliers | Use `log_spending` instead of raw spending; compare results with and without outliers |
+# | Confounding (age) | Download IHME **age-standardized** rates, and add a World Bank indicator for population aged 65+ (SP.POP.65UP.TO.ZS) |
+# | Causation | Describe results as associations, not cause and effect |
+# | Multicollinearity | Check correlations before adding features; compare simple vs multiple regression |
+# | One year only | Possibly add earlier years (e.g. 2015–2023) from the same APIs to increase the data size |
+
+# ## Prior Feedback and Updates 
+# 
+# ### Other updates based on my own findings
+# - **Fixed country name mismatches:** My original merge silently dropped 39 countries, including the United States. I standardized names and now have 189 countries instead of 165.
+# - **Switched to a left merge** so missing data is visible instead of hidden.
+# - **Added a log transformation** of health spending to handle strong right skew.
+# - **Revised my hypothesis:** I expected higher spending to mean lower neurological burden, but the data shows the opposite, likely because wealthier countries have older populations. I plan to use age-standardized rates to account for this.
+
 # ## Resources and References
 # *What resources and references have you used for this project?*
 # 📝 <!-- Answer Below -->
@@ -99,8 +567,14 @@ print(df.head())
 # 
 # https://data360.worldbank.org/en/api <br>
 # https://vizhub.healthdata.org/gbd-results/
+# 
+# ##### Resources <br>
+# https://seaborn.pydata.org/ <br>
+# https://plotly.com/python/ <br>
+# https://pandas.pydata.org/docs/
+# 
 
-# In[8]:
+# In[26]:
 
 
 # ⚠️ Make sure you run this cell at the end of your notebook before every submission!
