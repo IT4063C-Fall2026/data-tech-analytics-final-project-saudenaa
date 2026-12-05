@@ -32,6 +32,7 @@
 # 1.World Bank API — health spending per capita (SH.XPD.CHEX.PC.CD) [API]<br>
 # 2.World Bank API — life expectancy at birth (SP.DYN.LE00.IN) [API] <br>
 # 3.IHME Global Burden of Disease — neurological disease burden by country (CSV) [File] <br>
+# 4.World Bank API — country income groups (api.worldbank.org/v2/country) [API] <br>
 
 # ## Approach and Analysis
 # *What is your approach to answering your project question?*
@@ -155,7 +156,7 @@ print(sorted(neuro_c - spend_c))
 df[["health_spending", "life_expectancy", "neuro_burden"]].corr()
 
 
-# Health spending and life expectancy have a correlation of positively weak.
+# Health spending and life expectancy have a **strong positive** correlation (0.67): countries that spend more tend to live longer.
 # Health spending and neuro burden have a strong positive correlation.
 
 # In[7]:
@@ -178,7 +179,8 @@ for col in ["health_spending", "life_expectancy", "neuro_burden"]:
 # 
 # Because these outliers are real and important to my question, I will **keep them** rather than remove them. To reduce their effect on the analysis, I will apply a log transformation to health spending in the cleaning section.   
 
-# ## Data Visualization
+# ## Data Visualizations
+# I use two libraries: **Seaborn/Matplotlib** for static statistical charts (histograms, boxplots, heatmap) and **Plotly** for interactive scatter plots where you can hover to see each country's name.
 
 # In[8]:
 
@@ -186,16 +188,7 @@ for col in ["health_spending", "life_expectancy", "neuro_burden"]:
 pip install seaborn plotly nbformat
 
 
-# ## Data Visualizations
-# I use two libraries: **Seaborn/Matplotlib** for static statistical charts (histograms, boxplots, heatmap) and **Plotly** for interactive scatter plots where you can hover to see each country's name.
-
 # In[9]:
-
-
-pip install seaborn plotly nbformat
-
-
-# In[10]:
 
 
 import numpy as np
@@ -208,7 +201,7 @@ sns.set_theme(style="whitegrid")
 
 # #### Chart1: Distribution of health spending, before and after the log (Seaborn)
 
-# In[11]:
+# In[10]:
 
 
 fig, axes = plt.subplots(1, 2, figsize=(12, 4))
@@ -237,7 +230,7 @@ plt.show()
 
 # #### Chart2: Boxplots for outliers
 
-# In[12]:
+# In[11]:
 
 
 fig, axes = plt.subplots(1, 3, figsize=(14, 4))
@@ -268,7 +261,7 @@ plt.show()
 # **Chart type:** Heatmap of Pearson correlation coefficients (Seaborn)
 # **Why this chart:** A heatmap displays the correlation between every pair of variables at once. Color shows the direction (red = positive, blue = negative) and the number shows the strength, from -1 to +1.
 
-# In[13]:
+# In[12]:
 
 
 corr = df[["health_spending", "life_expectancy", "neuro_burden"]].corr()
@@ -295,14 +288,14 @@ plt.show()
 # **Why this chart:** A scatter plot is the best way to show the relationship between two numeric variables, with each dot representing one country. The log x-axis spreads out the low-spending countries, and Plotly's hover lets me identify any country.
 # 
 
-# In[14]:
+# In[13]:
 
 
 get_ipython().run_line_magic('pip', 'install statsmodels')
 
 
 
-# In[15]:
+# In[14]:
 
 
 import plotly.graph_objects as go
@@ -337,7 +330,7 @@ fig.show()
 # **Why this chart:** Same reasoning as Chart 4. This chart tests the second part of my question, whether higher spending relates to lower neurological burden.
 # 
 
-# In[16]:
+# In[15]:
 
 
 fig = px.scatter(
@@ -373,7 +366,7 @@ fig.show()
 
 # ### Step 1: Fix Country names
 
-# In[17]:
+# In[16]:
 
 
 # Map IHME country names to their World Bank spelling
@@ -414,7 +407,7 @@ print("Names fixed:", len(name_map))
 
 # ### Step 2:Re-merge and remove regions
 
-# In[18]:
+# In[17]:
 
 
 # Left merge keeps every IHME country, so missing values become visible
@@ -432,7 +425,7 @@ print("Shape after re-merge:", df_clean.shape)
 
 # ### Step 3: Handling Missing Values
 
-# In[19]:
+# In[18]:
 
 
 print("Missing values per column:")
@@ -442,7 +435,7 @@ print("\nCountries with missing data:")
 print(df_clean[df_clean.isna().any(axis=1)][["country", "health_spending", "life_expectancy"]])
 
 
-# In[20]:
+# In[19]:
 
 
 df_clean = df_clean.dropna().reset_index(drop=True)
@@ -459,7 +452,7 @@ print("Shape after dropping missing values:", df_clean.shape)
 
 # ### Step 4: Duplicates
 
-# In[21]:
+# In[20]:
 
 
 print("Duplicate rows:", df_clean.duplicated().sum())
@@ -480,7 +473,7 @@ df_clean = df_clean.drop_duplicates()
 
 # #### Step 6: Data Types and transformation
 
-# In[22]:
+# In[21]:
 
 
 import numpy as np
@@ -507,7 +500,7 @@ df_clean.info()
 
 # #### Step 7: Final check
 
-# In[23]:
+# In[22]:
 
 
 print("Final shape:", df_clean.shape)
@@ -571,7 +564,7 @@ df_clean.describe()
 # ## Machine Learning Implementation
 # In this section I build regression models to predict **life expectancy** from health spending, neurological burden, and country income group, following the process: Ask → Prepare → Process → Analyze → Evaluate → Share. 
 
-# In[24]:
+# In[23]:
 
 
 import sklearn
@@ -586,7 +579,7 @@ print(sklearn.__version__)
 # - **Confounding:** wealthier countries have older populations, so I add **income group** as a categorical feature.
 # - **Unneeded columns:** `country` is only a label and `year` is always 2023, so both are removed.
 
-# In[25]:
+# In[24]:
 
 
 # Country income group from the World Bank (categorical feature)
@@ -617,7 +610,7 @@ print(ml_df.isna().sum())
 
 # ## Step: 2 Train/Test split
 
-# In[26]:
+# In[25]:
 
 
 from sklearn.model_selection import train_test_split
@@ -646,7 +639,7 @@ print("\nIncome groups in test:\n", X_test["income_group"].value_counts(normaliz
 # ## Step 3: Processing pipeline
 # 
 
-# In[27]:
+# In[26]:
 
 
 from sklearn.pipeline import Pipeline
@@ -699,7 +692,7 @@ pd.DataFrame(X_train_prepared, columns=preprocessor.get_feature_names_out()).hea
 
 # ### Step 4: Train and compare models
 
-# In[28]:
+# In[27]:
 
 
 from sklearn.linear_model import LinearRegression, Ridge
@@ -764,6 +757,25 @@ results_df
 # - **Random Forest and KNN are overfitting:** their training R² (0.88 and 0.83) is much higher than their test R² (0.64 and 0.66). They memorize the training countries but generalize worse, which is expected with only 156 training rows.
 # - The linear models have nearly identical train, CV, and test scores, so they generalize consistently.
 
+# In[28]:
+
+
+fig, ax = plt.subplots(figsize=(8, 4))
+sns.barplot(data=results_df, x="Test R²", y="Model", color="#4C72B0", ax=ax)
+ax.set_title("Model Comparison: Test R² (higher is better)")
+ax.set_xlim(0, 1)
+for i, v in enumerate(results_df["Test R²"]):
+    ax.text(v + 0.01, i, f"{v:.3f}", va="center")
+plt.tight_layout()
+plt.show()
+
+
+# ### Chart 6: Model Comparison
+# **Chart type:** Horizontal bar chart (Seaborn)
+# **Why this chart:** Bar charts are the clearest way to compare one number across categories, here the test R² of each model.
+# 
+# **What it shows:** Ridge (0.724) and Linear Regression (0.723) score highest, ahead of KNN (0.663) and Random Forest (0.641). The more complex models scored lower on the test set because they overfit the small training data, which supports choosing Ridge Regression.
+
 # ##  Step 5: Choose and explain the final model
 
 # In[29]:
@@ -786,11 +798,56 @@ coefs.sort_values()
 # 4. Its penalty makes it more stable than plain linear regression when features are correlated.
 # 
 # **What the model tells me:**
-# - **Health spending** has a strong positive effect: a 1 standard deviation increase in log spending is linked to about **+2.9 years** of life expectancy, even after accounting for income group.
-# - **Income group** matters a lot: high-income countries are about +3.5 years above average and low-income countries about −3.5 years below.
+# - **Health spending** has a strong positive effect: a 1 standard deviation increase in log spending is linked to about **+3.1 years** of life expectancy, even after accounting for income group.
+# - **Income group** matters a lot: high-income countries are about +3.2 years above average and low-income countries about −3.1 years below.
 # - **Neuro burden** has a small positive coefficient. This is not because neurological disease helps people live longer; it reflects that countries with longer lives have older populations with more age-related disease (the confounding found in EDA).
 # 
 # **Limitations:** the dataset is small (196 countries, one year), and the results show association, not causation. Next steps could include adding the share of the population aged 65+ and IHME age-standardized rates.
+
+# In[30]:
+
+
+results_test = pd.DataFrame({
+    "country": ml_df.loc[X_test.index, "country"],
+    "income_group": X_test["income_group"],
+    "actual": y_test,
+    "predicted": final_model.predict(X_test),
+})
+results_test["error"] = (results_test["actual"] - results_test["predicted"]).round(1)
+
+fig = px.scatter(
+    results_test, x="predicted", y="actual",
+    color="income_group", hover_name="country",
+    hover_data={"error": True, "predicted": ":.1f", "actual": ":.1f"},
+    category_orders={"income_group": ["Low income", "Lower middle income",
+                                      "Upper middle income", "High income"]},
+    labels={"predicted": "Predicted life expectancy (years)",
+            "actual": "Actual life expectancy (years)",
+            "income_group": "Income group"},
+    title="Ridge Regression: Predicted vs Actual Life Expectancy (Test Set)"
+)
+
+# Perfect-prediction line
+low = results_test[["actual", "predicted"]].min().min()
+high = results_test[["actual", "predicted"]].max().max()
+fig.add_shape(type="line", x0=low, y0=low, x1=high, y1=high,
+              line=dict(color="gray", dash="dash"))
+fig.show()
+
+print("Countries predicted within 3 years:", (results_test["error"].abs() <= 3).sum(), "of", len(results_test))
+results_test.sort_values("error").iloc[[0, 1, -2, -1]]
+
+
+# ### Chart 7: Predicted vs Actual Life Expectancy
+# **Chart type:** Interactive scatter plot with a reference line (Plotly)
+# **Why this chart:** It is the standard way to evaluate a regression model visually. Each dot is a test-set country the model has never seen. The dashed gray line shows perfect predictions: dots on the line were predicted exactly, dots **below** the line live shorter lives than predicted, and dots **above** live longer. Color shows income group, and hovering shows the country name and error.
+# 
+# **What it shows:**
+# - Most dots are close to the line: **26 of the 40** test countries are predicted within 3 years, which matches the model's average error of 2.65 years.
+# - **Biggest under-performers (below the line):** the **United States** is predicted at 84.2 years but actually reaches 78.4 (about −5.8 years) despite having one of the highest health spending levels in the world. The Marshall Islands and Russia are also well below.
+# - **Biggest over-performers (above the line):** **Bangladesh** reaches 74.7 years versus a prediction of about 66 (+8.7), and the Maldives, Kuwait, and Nicaragua all live about 6 years longer than predicted.
+# 
+# **Insight:** Spending explains a lot, but not everything. The US shows that high spending does not guarantee long lives (factors like healthcare access, inequality, and lifestyle matter), while Bangladesh shows that low-cost public health measures can achieve more than spending alone predicts.
 
 # ### Checkpoint 3 updates
 # - Added a fourth data source (World Bank income groups) to include a categorical feature.
@@ -804,7 +861,6 @@ coefs.sort_values()
 
 # I import the two World Bank indicators via API and the IHME data from CSV, then merge them on country and year into one table for analysis.<br>
 # 
-# World Bank API — country income groups (api.worldbank.org/v2/country) [API] <br>
 # https://data360.worldbank.org/en/api <br>
 # https://vizhub.healthdata.org/gbd-results/
 # 
@@ -812,10 +868,11 @@ coefs.sort_values()
 # ##### Resources <br>
 # https://seaborn.pydata.org/ <br>
 # https://plotly.com/python/ <br>
-# https://pandas.pydata.org/docs/
+# https://pandas.pydata.org/docs/ <br>
+# https://scikit-learn.org/stable/
 # 
 
-# In[30]:
+# In[31]:
 
 
 # ⚠️ Make sure you run this cell at the end of your notebook before every submission!
