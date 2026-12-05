@@ -40,7 +40,7 @@
 
 # I merge three datasets — health spending and life expectancy (World Bank API) and neurological disease burden (IHME CSV) — on country and year into one table. Then I use correlation and visualizations (scatter plots, heatmap) to see whether higher health spending relates to longer life expectancy and lower disease burden.
 
-# In[2]:
+# In[1]:
 
 
 # Start your code here
@@ -94,7 +94,7 @@ print(df.head())
 # ## Exploratoy Data Analysis(EDA)
 # In this section I explore the merged dataset to understannd its structure, distributions, correlations, and any data quality issues before cleaning.
 
-# In[3]:
+# In[2]:
 
 
 print("Shape:", df.shape)
@@ -105,7 +105,7 @@ df.dtypes
 # ###Data Types
 # The dataset has 165 rows and 5 columns. 'country' is text, 'year' is an integer, and the three measures are floats.
 
-# In[4]:
+# In[3]:
 
 
 df.describe()
@@ -120,7 +120,7 @@ df.describe()
 # 
 # 
 
-# In[5]:
+# In[4]:
 
 
 print("Missing values per column:\n", df.isna().sum())
@@ -130,7 +130,7 @@ print("Duplicate countries:", df["country"].duplicated().sum())
 
 # #### There is NO missing column or any duplicated values in here.
 
-# In[6]:
+# In[5]:
 
 
 spend_c = set(spending["country"])
@@ -149,7 +149,7 @@ print(sorted(neuro_c - spend_c))
 
 # ### Correlations
 
-# In[7]:
+# In[6]:
 
 
 df[["health_spending", "life_expectancy", "neuro_burden"]].corr()
@@ -158,7 +158,7 @@ df[["health_spending", "life_expectancy", "neuro_burden"]].corr()
 # Health spending and life expectancy have a correlation of positively weak.
 # Health spending and neuro burden have a strong positive correlation.
 
-# In[8]:
+# In[7]:
 
 
 for col in ["health_spending", "life_expectancy", "neuro_burden"]:
@@ -180,7 +180,7 @@ for col in ["health_spending", "life_expectancy", "neuro_burden"]:
 
 # ## Data Visualization
 
-# In[9]:
+# In[8]:
 
 
 pip install seaborn plotly nbformat
@@ -188,6 +188,12 @@ pip install seaborn plotly nbformat
 
 # ## Data Visualizations
 # I use two libraries: **Seaborn/Matplotlib** for static statistical charts (histograms, boxplots, heatmap) and **Plotly** for interactive scatter plots where you can hover to see each country's name.
+
+# In[9]:
+
+
+pip install seaborn plotly nbformat
+
 
 # In[10]:
 
@@ -331,7 +337,7 @@ fig.show()
 # **Why this chart:** Same reasoning as Chart 4. This chart tests the second part of my question, whether higher spending relates to lower neurological burden.
 # 
 
-# In[17]:
+# In[16]:
 
 
 fig = px.scatter(
@@ -367,7 +373,7 @@ fig.show()
 
 # ### Step 1: Fix Country names
 
-# In[19]:
+# In[17]:
 
 
 # Map IHME country names to their World Bank spelling
@@ -408,7 +414,7 @@ print("Names fixed:", len(name_map))
 
 # ### Step 2:Re-merge and remove regions
 
-# In[20]:
+# In[18]:
 
 
 # Left merge keeps every IHME country, so missing values become visible
@@ -426,7 +432,7 @@ print("Shape after re-merge:", df_clean.shape)
 
 # ### Step 3: Handling Missing Values
 
-# In[21]:
+# In[19]:
 
 
 print("Missing values per column:")
@@ -436,7 +442,7 @@ print("\nCountries with missing data:")
 print(df_clean[df_clean.isna().any(axis=1)][["country", "health_spending", "life_expectancy"]])
 
 
-# In[22]:
+# In[20]:
 
 
 df_clean = df_clean.dropna().reset_index(drop=True)
@@ -453,7 +459,7 @@ print("Shape after dropping missing values:", df_clean.shape)
 
 # ### Step 4: Duplicates
 
-# In[23]:
+# In[21]:
 
 
 print("Duplicate rows:", df_clean.duplicated().sum())
@@ -474,7 +480,7 @@ df_clean = df_clean.drop_duplicates()
 
 # #### Step 6: Data Types and transformation
 
-# In[24]:
+# In[22]:
 
 
 import numpy as np
@@ -501,7 +507,7 @@ df_clean.info()
 
 # #### Step 7: Final check
 
-# In[25]:
+# In[23]:
 
 
 print("Final shape:", df_clean.shape)
@@ -559,14 +565,249 @@ df_clean.describe()
 # - **Added a log transformation** of health spending to handle strong right skew.
 # - **Revised my hypothesis:** I expected higher spending to mean lower neurological burden, but the data shows the opposite, likely because wealthier countries have older populations. I plan to use age-standardized rates to account for this.
 
+# # Checkpoint 3
+# 
+
+# ## Machine Learning Implementation
+# In this section I build regression models to predict **life expectancy** from health spending, neurological burden, and country income group, following the process: Ask → Prepare → Process → Analyze → Evaluate → Share. 
+
+# In[24]:
+
+
+import sklearn
+print(sklearn.__version__)
+
+
+# ### Step 1: Issues Identified in EDA
+# From Checkpoint 2, these issues need to be handled by the ML pipeline:
+# - **Skewed data:** health spending is heavily right-skewed (skewness 2.16) → log transform.
+# - **Missing values:** some countries have no 2023 spending data → impute instead of dropping.
+# - **Different scales:** spending is in thousands of dollars, neuro burden in hundreds/thousands, so features must be scaled.
+# - **Confounding:** wealthier countries have older populations, so I add **income group** as a categorical feature.
+# - **Unneeded columns:** `country` is only a label and `year` is always 2023, so both are removed.
+
+# In[25]:
+
+
+# Country income group from the World Bank (categorical feature)
+url3 = "https://api.worldbank.org/v2/country?format=json&per_page=400"
+d3 = requests.get(url3).json()[1]
+
+income = pd.DataFrame([{"country": x["name"],
+                        "income_group": x["incomeLevel"]["value"]}
+                       for x in d3 if x["region"]["value"] != "Aggregates"])
+
+# Start from the data BEFORE dropping missing values
+ml_df = (neuro_clean
+         .merge(spending, on=["country", "year"], how="left")
+         .merge(life, on=["country", "year"], how="left")
+         .merge(income, on="country", how="left"))
+
+# Only drop rows where the TARGET is missing
+ml_df = ml_df.dropna(subset=["life_expectancy"]).reset_index(drop=True)
+
+print("Shape:", ml_df.shape)
+print(ml_df.isna().sum())
+
+
+# ### Building the ML Dataset
+# I added a fourth data source, the World Bank country metadata API, to get each country's **income group** (Low, Lower middle, Upper middle, High income). This gives the model a categorical feature.
+# 
+# Unlike Checkpoint 2, I do **not** drop all rows with missing values. I only drop the 8 rows where the target (life expectancy) is missing, since a model cannot learn without a target. This leaves **196 countries**, with **7 missing health spending values** (e.g. Cuba, Ukraine, Bermuda). These will be filled in by the imputer in my pipeline, so I keep more data for training.
+
+# ## Step: 2 Train/Test split
+
+# In[26]:
+
+
+from sklearn.model_selection import train_test_split
+
+X = ml_df[["health_spending", "neuro_burden", "income_group"]]
+y = ml_df["life_expectancy"]
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, stratify=X["income_group"]
+)
+
+print("Train:", X_train.shape, " Test:", X_test.shape)
+print("\nIncome groups in train:\n", X_train["income_group"].value_counts(normalize=True).round(2))
+print("\nIncome groups in test:\n", X_test["income_group"].value_counts(normalize=True).round(2))
+
+
+# ### Splitting the Data
+# - **Features (X):** health spending, neurological burden, income group. `country` and `year` are removed (a label and a constant).
+# - **Target (y):** life expectancy.
+# - **80/20 split:** with only 196 countries, I keep 80% (156) for training so the model has enough data to learn, and 20% (40) for testing on unseen countries.
+# - **Stratified by income group:** a random split could, by chance, put most high-income countries in one set. Stratifying keeps the same proportion of each income group in both sets, so the test set represents the real world. The output confirms the proportions match.
+# - **`random_state=42`:** makes the split the same every run, so results are reproducible.
+# - **Split before processing:** I split before imputing or scaling so no information from the test set leaks into training.
+# - Because the dataset is small, I will also use **5-fold cross-validation** when comparing models.
+
+# ## Step 3: Processing pipeline
+# 
+
+# In[27]:
+
+
+from sklearn.pipeline import Pipeline
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.preprocessing import StandardScaler, OneHotEncoder, FunctionTransformer
+
+# Health spending: fill missing -> log transform -> scale
+spending_pipe = Pipeline([
+    ("impute", SimpleImputer(strategy="median")),
+    ("log", FunctionTransformer(np.log10, feature_names_out="one-to-one")),
+    ("scale", StandardScaler()),
+])
+
+# Neuro burden: fill missing -> scale
+numeric_pipe = Pipeline([
+    ("impute", SimpleImputer(strategy="median")),
+    ("scale", StandardScaler()),
+])
+
+# Income group: fill missing -> one-hot encode
+categorical_pipe = Pipeline([
+    ("impute", SimpleImputer(strategy="most_frequent")),
+    ("onehot", OneHotEncoder(handle_unknown="ignore")),
+])
+
+preprocessor = ColumnTransformer([
+    ("spending", spending_pipe, ["health_spending"]),
+    ("numeric", numeric_pipe, ["neuro_burden"]),
+    ("category", categorical_pipe, ["income_group"]),
+])
+
+X_train_prepared = preprocessor.fit_transform(X_train)
+print("Before:", X_train.shape, " After:", X_train_prepared.shape)
+pd.DataFrame(X_train_prepared, columns=preprocessor.get_feature_names_out()).head()
+
+
+# ### Data Processing Pipeline
+# I used a scikit-learn `ColumnTransformer` so each type of column gets the right processing, all inside one reusable pipeline:
+# 
+# | Column | Steps | Reason |
+# |---|---|---|
+# | `health_spending` | Median imputation → log10 → StandardScaler | 7 countries are missing spending; the **median** is used instead of the mean because spending is skewed and the mean is pulled up by rich countries. The **log** fixes the right skew (new feature), and scaling puts it on the same scale as the other features. |
+# | `neuro_burden` | Median imputation → StandardScaler | No missing values now, but the imputer protects against missing data in the future. Scaling gives it mean 0 and standard deviation 1. |
+# | `income_group` | Most-frequent imputation → OneHotEncoder | Models need numbers, not text. One-hot encoding turns the 4 income groups into 4 columns of 0/1, without implying an order. `handle_unknown="ignore"` prevents errors on unseen categories. |
+# 
+# **Removed features:** `country` (a unique label, not useful for prediction) and `year` (always 2023).
+# 
+# The pipeline is **fit only on the training data**, so the medians and scaling values come only from training countries, which prevents data leakage. After processing, the 3 original features become **6 columns** (1 spending + 1 neuro burden + 4 income groups).
+
+# ### Step 4: Train and compare models
+
+# In[28]:
+
+
+from sklearn.linear_model import LinearRegression, Ridge
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.neighbors import KNeighborsRegressor
+from sklearn.model_selection import cross_val_score
+from sklearn.metrics import r2_score, mean_absolute_error, mean_squared_error
+
+models = {
+    "Linear Regression": LinearRegression(),
+    "Ridge Regression": Ridge(alpha=1.0),
+    "Random Forest": RandomForestRegressor(n_estimators=200, max_depth=5, random_state=42),
+    "K-Nearest Neighbors": KNeighborsRegressor(n_neighbors=5),
+}
+
+results = []
+for name, model in models.items():
+    pipe = Pipeline([("prep", preprocessor), ("model", model)])
+
+    cv_r2 = cross_val_score(pipe, X_train, y_train, cv=5, scoring="r2")
+    pipe.fit(X_train, y_train)
+
+    train_pred = pipe.predict(X_train)
+    test_pred = pipe.predict(X_test)
+
+    results.append({
+        "Model": name,
+        "CV R² (mean)": cv_r2.mean(),
+        "Train R²": r2_score(y_train, train_pred),
+        "Test R²": r2_score(y_test, test_pred),
+        "Test MAE (years)": mean_absolute_error(y_test, test_pred),
+        "Test RMSE (years)": np.sqrt(mean_squared_error(y_test, test_pred)),
+    })
+
+results_df = pd.DataFrame(results).round(3).sort_values("Test R²", ascending=False)
+results_df
+
+
+# ### Testing Multiple Models
+# I tested four regression algorithms, each inside the same pipeline so they get identical preprocessing:
+# - **Linear Regression** – simple baseline, easy to interpret.
+# - **Ridge Regression** – linear regression with a penalty that handles correlated features (my features are correlated 0.67–0.85).
+# - **Random Forest** – many decision trees combined; captures non-linear patterns.
+# - **K-Nearest Neighbors** – predicts from the 5 most similar countries.
+# 
+# **Metrics:**
+# - **R²** – share of variation in life expectancy explained (1.0 = perfect).
+# - **MAE** – average prediction error in years.
+# - **RMSE** – like MAE but penalizes large errors more.
+# - **5-fold cross-validation R²** – trains and tests on 5 different splits of the training data, giving a more reliable score on a small dataset.
+# 
+# **Results:**
+# | Model | CV R² | Train R² | Test R² | Test MAE | Test RMSE |
+# |---|---|---|---|---|---|
+# | Ridge Regression | 0.673 | 0.720 | **0.724** | **2.65 yrs** | **3.42 yrs** |
+# | Linear Regression | 0.672 | 0.721 | 0.723 | 2.67 yrs | 3.43 yrs |
+# | K-Nearest Neighbors | 0.689 | 0.826 | 0.663 | 2.65 yrs | 3.78 yrs |
+# | Random Forest | 0.689 | 0.880 | 0.641 | 2.96 yrs | 3.90 yrs |
+# 
+# **Observations:**
+# - The linear models perform best on the test set, explaining about **72%** of the variation in life expectancy, with an average error of about **2.6 years**.
+# - **Random Forest and KNN are overfitting:** their training R² (0.88 and 0.83) is much higher than their test R² (0.64 and 0.66). They memorize the training countries but generalize worse, which is expected with only 156 training rows.
+# - The linear models have nearly identical train, CV, and test scores, so they generalize consistently.
+
+# ##  Step 5: Choose and explain the final model
+
+# In[29]:
+
+
+final_model = Pipeline([("prep", preprocessor), ("model", Ridge(alpha=1.0))])
+final_model.fit(X_train, y_train)
+
+coefs = pd.Series(final_model.named_steps["model"].coef_,
+                  index=preprocessor.get_feature_names_out()).round(2)
+print("Test R²:", round(r2_score(y_test, final_model.predict(X_test)), 3))
+coefs.sort_values()
+
+
+# ### Choosing a Model
+# I chose **Ridge Regression** as my final model because:
+# 1. It has the **best test performance** (R² = 0.724, MAE = 2.65 years).
+# 2. It **does not overfit**: train (0.72), cross-validation (0.67), and test (0.72) scores are close.
+# 3. It is **interpretable**: each coefficient shows how a feature relates to life expectancy, which answers my project question directly.
+# 4. Its penalty makes it more stable than plain linear regression when features are correlated.
+# 
+# **What the model tells me:**
+# - **Health spending** has a strong positive effect: a 1 standard deviation increase in log spending is linked to about **+2.9 years** of life expectancy, even after accounting for income group.
+# - **Income group** matters a lot: high-income countries are about +3.5 years above average and low-income countries about −3.5 years below.
+# - **Neuro burden** has a small positive coefficient. This is not because neurological disease helps people live longer; it reflects that countries with longer lives have older populations with more age-related disease (the confounding found in EDA).
+# 
+# **Limitations:** the dataset is small (196 countries, one year), and the results show association, not causation. Next steps could include adding the share of the population aged 65+ and IHME age-standardized rates.
+
+# ### Checkpoint 3 updates
+# - Added a fourth data source (World Bank income groups) to include a categorical feature.
+# - Kept rows with missing spending and handled them with imputation in a scikit-learn pipeline, instead of dropping them.
+# - Built a pipeline with imputation, log transformation, scaling, and one-hot encoding.
+# - Compared 4 regression models and selected Ridge Regression.
+
 # ## Resources and References
 # *What resources and references have you used for this project?*
 # 📝 <!-- Answer Below -->
 
 # I import the two World Bank indicators via API and the IHME data from CSV, then merge them on country and year into one table for analysis.<br>
 # 
+# World Bank API — country income groups (api.worldbank.org/v2/country) [API] <br>
 # https://data360.worldbank.org/en/api <br>
 # https://vizhub.healthdata.org/gbd-results/
+# 
 # 
 # ##### Resources <br>
 # https://seaborn.pydata.org/ <br>
@@ -574,7 +815,7 @@ df_clean.describe()
 # https://pandas.pydata.org/docs/
 # 
 
-# In[26]:
+# In[30]:
 
 
 # ⚠️ Make sure you run this cell at the end of your notebook before every submission!
